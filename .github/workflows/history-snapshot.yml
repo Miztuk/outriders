@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   collect:
-    timeout-minutes: 6
+    timeout-minutes: 8
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,10 +34,10 @@ jobs:
               for name in names:
                   try:
                       page.goto("https://guildstats.eu/character/" + quote(name) + "#experience", wait_until="domcontentloaded", timeout=18000)
-                      page.locator("table").filter(has_text=re.compile("Change of exp|Exp change|Experience change|Mudança de exp", re.I)).first.wait_for(timeout=7000)
+                      page.locator("table tbody tr").filter(has_text=re.compile(r"\d{4}-\d{2}-\d{2}")).first.wait_for(timeout=14000)
                       rows = page.evaluate("""() => {
                         let tables = [...document.querySelectorAll('table')];
-                        const table = tables.find(t => t.tHead && /Change of exp|Exp change|Experience change|Mudança de exp/i.test(t.tHead.innerText));
+                        const table = tables.find(t => t.tBodies[0] && [...t.tBodies[0].rows].some(r => r.cells.length===7 && /^\\d{4}-\\d{2}-\\d{2}$/.test(r.cells[0].innerText.trim())));
                         return table ? [...table.tBodies[0].rows].map(r => [...r.cells].map(c => c.innerText.trim().replace(/\\s+/g,' '))) : [];
                       }""")
                       rows = [r for r in rows if len(r)==7 and re.fullmatch(r'\d{4}-\d{2}-\d{2}',r[0]) and r[0] <= report["date"]][:30]
@@ -47,8 +47,10 @@ jobs:
                       print(f"{name}: {len(rows)} rows", flush=True)
                   except Exception as e:
                       errors[name] = str(e)[:220]
-                      print(f"{name}: unavailable", flush=True)
-                      if len(errors) >= 4 and not histories:
+                      print(f"{name}: unavailable; title={page.title()!r}; reason={str(e)[:200]!r}", flush=True)
+                      if not histories and len(errors)==1:
+                          print("Page excerpt:", page.locator("body").inner_text()[:500], flush=True)
+                      if len(errors) >= 2 and not histories:
                           raise RuntimeError("Public history inaccessible from runner")
               browser.close()
           payload = base64.b64encode(gzip.compress(json.dumps({"histories":histories,"errors":errors},ensure_ascii=False).encode())).decode()
