@@ -1,0 +1,56 @@
+name: Coleta pontual de histórico público
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/history-snapshot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    timeout-minutes: 6
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Collect publicly displayed character histories
+        shell: python
+        run: |
+          import json, re, base64, gzip, time
+          from urllib.parse import quote
+          from playwright.sync_api import sync_playwright
+          report = json.load(open("report-data.json", encoding="utf-8"))
+          names = [m[0] for m in report["members"]]
+          histories, errors = {}, {}
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(headless=True)
+              page = browser.new_page(locale="en-US")
+              for name in names:
+                  try:
+                      page.goto("https://guildstats.eu/character/" + quote(name) + "#experience", wait_until="domcontentloaded", timeout=18000)
+                      page.locator("table").filter(has_text=re.compile("Change of exp|Exp change|Experience change|Mudança de exp", re.I)).first.wait_for(timeout=7000)
+                      rows = page.evaluate("""() => {
+                        let tables = [...document.querySelectorAll('table')];
+                        const table = tables.find(t => t.tHead && /Change of exp|Exp change|Experience change|Mudança de exp/i.test(t.tHead.innerText));
+                        return table ? [...table.tBodies[0].rows].map(r => [...r.cells].map(c => c.innerText.trim().replace(/\\s+/g,' '))) : [];
+                      }""")
+                      rows = [r for r in rows if len(r)==7 and re.fullmatch(r'\d{4}-\d{2}-\d{2}',r[0]) and r[0] <= report["date"]][:30]
+                      if not rows or rows[0][0] != report["date"]:
+                          raise ValueError("Report date missing")
+                      histories[name] = rows
+                      print(f"{name}: {len(rows)} rows", flush=True)
+                  except Exception as e:
+                      errors[name] = str(e)[:220]
+                      print(f"{name}: unavailable", flush=True)
+                      if len(errors) >= 4 and not histories:
+                          raise RuntimeError("Public history inaccessible from runner")
+              browser.close()
+          payload = base64.b64encode(gzip.compress(json.dumps({"histories":histories,"errors":errors},ensure_ascii=False).encode())).decode()
+          for i in range(0,len(payload),1500):
+              print("HISTORY_CHUNK:" + payload[i:i+1500], flush=True)
