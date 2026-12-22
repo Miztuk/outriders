@@ -20,3 +20,25 @@ node updater/archive.cjs audit --previous report-data.json --out .
 ```
 
 O candidato não altera a base de entrada; publica-se exclusivamente após a validação. Correções retroativas exigem revisão explícita e reconstrução auditada de toda a projeção de conquistas.
+
+## Nova coleta — TibiaData v5
+
+A fonte do histórico original continua sendo GuildStats. A migração da coleta usa o endpoint público de guilda (`https://api.tibiadata.com/v5/guild/Outriders`) e os rankings de experiência no ambiente de desenvolvimento do TibiaData (`https://dev.tibiadata.com/v5/highscores/Inabra/experience/{vocation}/{page}`), autorizado para este projeto pelo mantenedor. Sem tokens, browser ou dependências externas. Node.js 22+.
+
+- Uma consulta à guilda e até 100 páginas dos rankings das cinco vocações. Ritmo de no máximo uma requisição por segundo, com intervalo mínimo de 1,25 s; não repetir em caso de erro/quota. Para cada vocação, para quando todos os membros daquela vocação forem encontrados, ou quando a última página válida confirmar a ausência. A lista de membros e a cobertura são verificadas antes da geração do snapshot.
+- A XP de um intervalo é `value` atual menos `totalXP` do snapshot anterior, somente com duas observações consecutivas. XP negativa e zero são reais. Personagem fora do top 1.000 da vocação, sem baseline consecutiva ou sem entrada comprovada: XP diária `null`. Rank da vocação e level vêm do ranking; tempo online e XP/h ficam `null`, pois a API não os fornece neste snapshot. 7/30 dias são calculados pelo validador a partir da janela completa; nunca estimados.
+- Highscores são snapshots atuais, não uma API de histórico diário. A coleta matinal (07h30 BRT, janela 07h25–08h00) precisa ser feita uma vez ao dia; diferenças entre snapshots matinais não são necessariamente o fechamento exato do server save. A janela da coleta, a idade dos rankings e os timestamps vêm validados. Uma execução à tarde serve somente como diagnóstico, não como XP de ontem.
+- A base publicada deve terminar no dia imediatamente anterior ao alvo. Se houver uma lacuna, a rotina não inventa valores nem distribui XP acumulada entre datas. Recuperar os dados exatos ou aprovar uma migração de baseline separada antes de retomar a publicação.
+
+```sh
+# Testes, sem rede:
+node --test updater/tests/*.test.cjs
+# Diagnóstico de cobertura: somente leitura, sem publicar (em outro horário).
+node updater/collect-tibiadata.cjs probe --previous report-data.json
+# Apenas na janela matinal, se não houver datas pendentes e a definição de XP
+# entre snapshots matinais tiver sido aprovada:
+node updater/collect-tibiadata.cjs snapshot --previous report-data.json --out snapshot.json --expected-date YYYY-MM-DD
+node updater/archive.cjs advance --previous report-data.json --snapshot snapshot.json --out candidate --expected-date YYYY-MM-DD
+```
+
+O modo `probe` não gera dados publicáveis. O modo `snapshot` apenas gera o input do validador, e nunca comita. A publicação diária continua limitada a `report-data.json` e às novas partições de `history/`, em um único commit atômico, com SHA esperado e sem force.

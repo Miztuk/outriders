@@ -63,7 +63,7 @@ function applyPartition(achievements,p){
     }
   }
 }
-function withRanks(report,previous,partitions){
+function withRanks(report,previous,partitions,historySource=null){
   const ranks=new Map(partitions.map(p=>[p.date,new Map(p.members.map(r=>[r.name,r]))]));
   const history={};
   for(const [name,rows] of Object.entries(report.history)){
@@ -73,7 +73,7 @@ function withRanks(report,previous,partitions){
       return [...r.slice(0,7),p&&p.xp===r[1]?p.daily_rank:before&&before[1]===r[1]?(before[7]??null):null];
     });
   }
-  return {...report,history,historySource:'GuildStats - aba Experiencia dos personagens; janela movel de 30 dias. Arquivo diario persistente separado.'};
+  return {...report,history,historySource:historySource??previous?.historySource??'GuildStats - aba Experiencia dos personagens; janela movel de 30 dias. Arquivo diario persistente separado.'};
 }
 function migrate(seed){
   check(!seed.archive,'Base already migrated');
@@ -118,7 +118,7 @@ function advance(previous,snapshot,expectedDate){
   partitions.push(partitionFor(result.report,snapshot.date,'confirmed',result.report.members.map(m=>m[0])));
   const achievements=structuredClone(previous.achievements);
   for(const p of partitions)applyPartition(achievements,p);
-  return {report:{...withRanks(result.report,previous,partitions),schemaVersion:VERSION,archive:{dates:[...previousDates,...partitions.map(summaryEntry)]},achievements},partitions,changed:true};
+  return {report:{...withRanks(result.report,previous,partitions,snapshot.historySource),schemaVersion:VERSION,archive:{dates:[...previousDates,...partitions.map(summaryEntry)]},achievements},partitions,changed:true};
 }
 // Audit persisted partitions independently, including their positions and aggregate counts.
 function audit(report,partitions){
