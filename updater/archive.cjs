@@ -85,6 +85,16 @@ function migrate(seed){
   const achievements={};for(const p of partitions)applyPartition(achievements,p);
   return {report:{...withRanks(report,null,partitions),schemaVersion:VERSION,archive:{dates:partitions.map(summaryEntry)},achievements},partitions,changed:true};
 }
+// Optional roster metadata for the WhatsApp export. Never infer a vocation from rank.
+function validateVocations(vocations,members){
+  check(vocations&&typeof vocations==='object'&&!Array.isArray(vocations),'Invalid vocation metadata');
+  const names=new Set(members.map(m=>m[0]));
+  check(Object.keys(vocations).length===names.size,'Vocation metadata count mismatch');
+  for(const [name,vocation] of Object.entries(vocations)){
+    check(names.has(name)&&[null,'knight','paladin','druid','sorcerer','monk'].includes(vocation),'Invalid vocation metadata: '+name);
+  }
+  return Object.fromEntries(members.map(m=>[m[0],vocations[m[0]]]));
+}
 function advance(previous,snapshot,expectedDate){
   check(previous.schemaVersion===VERSION&&Array.isArray(previous.archive?.dates)&&previous.achievements,'Migrate base first');
   const previousDates=previous.archive.dates;
@@ -101,6 +111,8 @@ function advance(previous,snapshot,expectedDate){
   }
   const base=legacyReport(previous);
   const result=prepareReport(base,filtered,expectedDate);
+  const vocationMetadata=snapshot.vocations===undefined?{}:{vocations:validateVocations(snapshot.vocations,result.report.members)};
+  if(snapshot.vocationsSource!==undefined){check(snapshot.vocations!==undefined&&typeof snapshot.vocationsSource==='string'&&snapshot.vocationsSource.trim().length>0,'Invalid vocation source');vocationMetadata.vocationsSource=snapshot.vocationsSource;}
   if(snapshot.date===previous.date){
     check(!result.changed,'Same-date change requires explicit correction review');
     return {report:previous,partitions:[],changed:false};
@@ -118,7 +130,7 @@ function advance(previous,snapshot,expectedDate){
   partitions.push(partitionFor(result.report,snapshot.date,'confirmed',result.report.members.map(m=>m[0])));
   const achievements=structuredClone(previous.achievements);
   for(const p of partitions)applyPartition(achievements,p);
-  return {report:{...withRanks(result.report,previous,partitions,snapshot.historySource),schemaVersion:VERSION,archive:{dates:[...previousDates,...partitions.map(summaryEntry)]},achievements},partitions,changed:true};
+  return {report:{...withRanks(result.report,previous,partitions,snapshot.historySource),schemaVersion:VERSION,archive:{dates:[...previousDates,...partitions.map(summaryEntry)]},achievements,...vocationMetadata},partitions,changed:true};
 }
 // Audit persisted partitions independently, including their positions and aggregate counts.
 function audit(report,partitions){
@@ -148,5 +160,5 @@ function main(){
   for(const p of result.partitions)write(path.join(out,partitionPath(p.date)),p);
   console.log(JSON.stringify({changed:result.changed,date:result.report.date,newPartitions:result.partitions.map(p=>partitionPath(p.date)),members:result.report.members.length}));
 }
-module.exports={migrate,advance,audit,makePartition,applyPartition,partitionPath};
+module.exports={migrate,advance,audit,makePartition,applyPartition,partitionPath,validateVocations};
 if(require.main===module){try{main()}catch(err){console.error('VALIDATION FAILED: '+err.message);process.exitCode=1}}

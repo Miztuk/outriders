@@ -141,7 +141,8 @@ function makeSnapshot(previous,collected,expectedDate){
     members.push([m.name,lvl,xp,null,null]);
     history[m.name]=[[expectedDate,xp,r?suffix(r.rank,continuous?prior[2]:null,true):null,r?suffix(r.level,continuous?prior[3]:null):String(lvl),total,null,null]];
   }
-  return {date:expectedDate,updated:end.stamp,expectedMemberCount:members.length,members,history,historySource:SOURCE};
+  const vocations=Object.fromEntries(collected.roster.map(m=>[m.name,Object.keys(VOCATIONS).find(v=>VOCATIONS[v].includes(m.vocation))??null]));
+  return {date:expectedDate,updated:end.stamp,expectedMemberCount:members.length,members,history,historySource:SOURCE,vocations,vocationsSource:'TibiaData v5 — lista da guilda Outriders'};
 }
 async function main(){
   const args=process.argv.slice(2),mode=args[0],get=k=>{const i=args.indexOf(k);return i<0?null:args[i+1]};

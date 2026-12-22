@@ -46,3 +46,15 @@ test('historical dates survive 30-day rolling projection',()=>{
   assert.equal(b.report.achievements.Z.top1,31);assert.equal(b.report.achievements.Z.reconstructedWins,29);
   audit(b.report,[...a.partitions,...b.partitions]);
 });
+
+test('vocations are validated and carried with the new daily report, without rewriting partitions',()=>{
+  const a=migrate(base),voc={A:'knight',B:'paladin',C:'druid',New:'monk'};
+  const b=advance(a.report,{...snap,vocations:voc,vocationsSource:'TibiaData'},n);
+  assert.deepEqual(b.report.vocations,voc);
+  assert.equal(b.report.vocationsSource,'TibiaData');
+  assert.deepEqual(b.partitions,advance(a.report,snap,n).partitions);
+  assert.deepEqual(b.report.achievements,advance(a.report,snap,n).report.achievements);
+  assert.deepEqual(advance(b.report,{...snap,vocations:voc},n).report,b.report);
+  assert.throws(()=>advance(a.report,{...snap,vocations:{...voc,New:'fake'}},n),/Invalid vocation metadata/);
+  assert.throws(()=>advance(a.report,{...snap,vocations:{A:'knight'}},n),/count mismatch/);
+});
