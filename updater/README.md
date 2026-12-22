@@ -42,3 +42,9 @@ node updater/archive.cjs advance --previous report-data.json --snapshot snapshot
 ```
 
 O modo `probe` não gera dados publicáveis. O modo `snapshot` apenas gera o input do validador, e nunca comita. A publicação diária continua limitada a `report-data.json` e às novas partições de `history/`, em um único commit atômico, com SHA esperado e sem force.
+
+### Recuperação manual da lacuna na troca de fonte
+
+A agenda permanece às 07h30 BRT, com a janela de validação 07h25–08h00. A referência observada do GuildStats em 22/12/2026 foi 07h23 BRT, mas seu instante de coleta não comprova equivalência exata com o highscore da CipSoft. A rotina não roda fora da janela nem inventa um fechamento.
+
+A base original terminou em 20/12/2026. Para recuperar 21/12 e qualquer outro dia pendente, obter registros reais da data e a lista de membros correspondente; nome, data, level, XP total, mudança líquida de XP e, quando disponível, rank vocacional, tempo online e XP/h. Registrar `null` somente para valores cuja ausência tenha sido comprovada, nunca transformar falha de coleta em zero. A recuperação manual é uma tarefa separada, com revisão e validação pelo `archive.cjs advance`; não preencher lacunas por extrapolação. Após a recuperação, a agenda volta a avançar datas consecutivas automaticamente. O rodapé do site passa a identificar as duas fontes ao receber a primeira publicação TibiaData.
