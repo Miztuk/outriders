@@ -23,3 +23,46 @@ test('validates actual highscore page metadata',()=>{
   const payload={information:{timestamp:'2026-12-22T10:30:00Z'},highscores:{world:'Inabra',category:'experience',vocation:'monks',highscore_age:30,highscore_page:{current_page:1,total_pages:1,total_records:1},highscore_list:[{rank:1,name:'Alice',world:'Inabra',vocation:'Exalted Monk',level:501,value:1100}]}};
   assert.equal(validatePage(payload,'monk',1).rows[0].value,1100);assert.throws(()=>validatePage({...payload,highscores:{...payload.highscores,highscore_list:[]}},'monk',1),/incompleta/);
 });
+const {collect,checkOfficial,worldReady,afterServerSave}=require('../collect-tibiadata.cjs');
+const response=(status,url,body)=>({status,url,ok:status===200,headers:{get:()=>null},text:async()=>typeof body==='string'?body:JSON.stringify(body),json:async()=>body});
+test('official website readiness distinguishes normal 200 from maintenance redirect, maintenance page and access denial',async()=>{
+  const ok=await checkOfficial(async()=>response(200,'https://www.tibia.com/mmorpg/free-multiplayer-online-role-playing-game.php','<title>Tibia - official site</title>'));assert.equal(ok.ready,true);
+  const redirect=await checkOfficial(async()=>response(200,'https://maintenance.tibia.com/','<title>Tibia</title>'));assert.equal(redirect.ready,false);
+  assert.equal((await checkOfficial(async()=>response(200,'https://www.tibia.com/','<title>Tibia maintenance</title>'))).ready,false);
+  assert.equal((await checkOfficial(async()=>response(503,'https://www.tibia.com/',''))).ready,false);
+  await assert.rejects(checkOfficial(async()=>response(403,'https://www.tibia.com/','')),/sem retry/);
+});
+test('world must be online with timestamp after server save, accounting for CET and CEST',()=>{
+  const day='2026-12-22',now=new Date('2026-12-22T09:30:00Z');
+  const world=(status,timestamp)=>({world:{name:'Inabra',status},information:{timestamp}});
+  assert.equal(worldReady(world('offline','2026-12-22T09:25:00Z'),now,day).ready,false);
+  assert.equal(worldReady(world('online','2026-12-22T08:55:00Z'),now,day).ready,false);
+  assert.equal(worldReady(world('online','2026-12-22T09:25:00Z'),now,day).ready,true);
+  assert.equal(afterServerSave(Date.parse('2026-12-22T08:59:00Z'),day),false);
+  assert.equal(afterServerSave(Date.parse('2026-12-22T09:00:00Z'),day),true);
+  assert.equal(afterServerSave(Date.parse('2026-07-22T07:59:00Z'),'2026-07-22'),false);
+  assert.equal(afterServerSave(Date.parse('2026-07-22T08:00:00Z'),'2026-07-22'),true);
+});
+test('daily readiness waits for maintenance and stale ranking; reuses first eligible ranking page',async()=>{
+  let t=Date.parse('2026-12-22T09:30:00Z'),officialCalls=0,rankCalls=0,guildCalls=0,worldCalls=0;
+  const now=()=>new Date(t),info=()=>({timestamp:now().toISOString(),status:{http_code:200}}),delay=async ms=>{t+=ms};
+  const request=async url=>{
+    if(url==='https://www.tibia.com/'){officialCalls++;return officialCalls===1?response(200,'https://maintenance.tibia.com/','maintenance'):response(200,'https://www.tibia.com/','<title>Tibia</title>');}
+    if(url.endsWith('/world/Inabra')){worldCalls++;return response(200,url,{information:info(),world:{name:'Inabra',status:'online'}});}
+    if(url.endsWith('/guild/Outriders')){guildCalls++;return response(200,url,{information:info(),guild:{name:'Outriders',world:'Inabra',active:true,members_total:1,members:[{name:'Eve',level:300,vocation:'Elite Knight',joined:'2026-01-01'}]}});}
+    if(url.endsWith('/experience/knight/1')){rankCalls++;return response(200,url,{information:info(),highscores:{world:'Inabra',category:'experience',vocation:'knights',highscore_age:rankCalls===1?40:0,highscore_page:{current_page:1,total_pages:1,total_records:1},highscore_list:[{rank:1,name:'Eve',world:'Inabra',vocation:'Elite Knight',level:300,value:100000000}]}});}
+    throw Error('Unexpected request '+url);
+  };
+  const c=await collect({daily:true,request,now,delay,spacing:0,log:()=>{}});
+  assert.equal(officialCalls,3);assert.equal(worldCalls,2);assert.equal(guildCalls,1);assert.equal(rankCalls,2);assert.equal(c.queries,2);assert.equal(c.started,'2026-12-22T09:40:00.000Z');assert.equal(c.highscores.eve.value,100000000);
+});
+test('maintenance at readiness deadline does not query TibiaData or publish',async()=>{
+ const now=()=>new Date('2026-12-22T10:50:00Z');let urls=[];
+ await assert.rejects(collect({daily:true,now,spacing:0,delay:async()=>{},log:()=>{},request:async url=>{urls.push(url);return response(200,'https://maintenance.tibia.com/','');}}),/Janela de readiness encerrada/);
+ assert.deepEqual(urls,['https://www.tibia.com/']);
+});
+test('morning 06h30 window accepts fresh post-save ranking but rejects pre-save highscore',()=>{
+ const c={...collected,started:'2026-12-22T09:30:00Z',finished:'2026-12-22T09:32:00Z',pages:[{timestamp:'2026-12-22T09:30:00Z',highscore_age:15}]};
+ assert.equal(makeSnapshot(previous,c,target).date,target);
+ assert.throws(()=>makeSnapshot(previous,{...c,pages:[{timestamp:'2026-12-22T09:30:00Z',highscore_age:31}]},target),/anterior ao server save/);
+});
