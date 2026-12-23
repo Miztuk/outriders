@@ -1,7 +1,6 @@
 name: Atualizar XP Outriders
 on:
   schedule:
-    - cron: '15 15 23 12 *' # TESTE TEMPORÁRIO: 23/12 às 12h15 BRT (remover após teste)
     - cron: '30 9 * * *' # 06h30 America/Sao_Paulo (UTC-3)
     - cron: '43 9 * * *' # 06h43, reserva se nenhum run iniciou coleta
     - cron: '13,33 10 * * *' # 07h13 e 07h33, última reserva
