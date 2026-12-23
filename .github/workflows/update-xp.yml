@@ -2,11 +2,15 @@ name: Atualizar XP Outriders
 on:
   schedule:
     - cron: '30 9 * * *' # 06h30 America/Sao_Paulo (UTC-3)
+    - cron: '43 9 * * *' # 06h43, reserva se nenhum run iniciou coleta
+    - cron: '13,33 10 * * *' # 07h13 e 07h33, última reserva
   push:
     branches: [main]
     paths:
       - '.github/workflows/update-xp.yml'
       - 'updater/run-daily.cjs'
+      - 'updater/schedule-guard.cjs'
+      - 'updater/tests/schedule-guard.test.cjs'
       - 'updater/collect-tibiadata.cjs'
   workflow_dispatch:
     inputs:
@@ -27,6 +31,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +40,10 @@ jobs:
         with:
           node-version: '22'
       - run: node --test updater/tests/*.test.cjs
+      - name: Verificar acesso ao histórico dos agendamentos (sem coleta)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node updater/schedule-guard.cjs
       - name: Verificar permissão de push sem modificar a branch
         run: git push --dry-run origin HEAD:refs/heads/main
   daily:
@@ -44,6 +53,7 @@ jobs:
     permissions:
       contents: write
       pages: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,9 +62,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verificar se outra execução já iniciou a coleta hoje
+        id: schedule_guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node updater/schedule-guard.cjs
       - name: Testar validadores
+        if: steps.schedule_guard.outputs.proceed == 'true'
         run: node --test updater/tests/*.test.cjs
       - name: Coletar, validar e publicar commit atômico
+        if: steps.schedule_guard.outputs.proceed == 'true'
         id: daily
         run: node updater/run-daily.cjs
       - name: Solicitar e confirmar GitHub Pages
