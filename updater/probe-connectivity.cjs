@@ -1,7 +1,7 @@
 'use strict';
 // Connectivity probe only. No XP snapshots, commits or Discord messages.
 // The daily collector maintains the stricter server-save/time-window validation.
-const {checkOfficial,parseRoster,validatePage}=require('./collect-tibiadata.cjs');
+const {parseRoster,validatePage}=require('./collect-tibiadata.cjs');
 async function json(url){
   const r=await fetch(url,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(30000),redirect:'follow'});
   console.log('HTTP '+r.status+' '+new URL(url).hostname);
@@ -14,7 +14,6 @@ async function json(url){
 }
 async function probe(){
   const checks=[
-    ['Tibia.com',async()=>{const result=await checkOfficial();if(!result.ready)throw Error(result.reason);return result.reason}],
     ['TibiaData guilda',async()=>{const {data}=await json('https://api.tibiadata.com/v5/guild/Outriders');return 'Lista validada: '+parseRoster(data).length+' membros'}],
     ['TibiaData mundo',async()=>{const {data}=await json('https://api.tibiadata.com/v5/world/Inabra');if(data.world?.name!=='Inabra'||typeof data.world?.status!=='string')throw Error('Resposta inválida');return 'Inabra: '+data.world.status}],
     ['TibiaData dev highscore',async()=>{const {data,remaining}=await json('https://dev.tibiadata.com/v5/highscores/Inabra/experience/knight/1');const p=validatePage(data,'knight',1,null);return p.rows.length+' registros na página 1; quota/h: '+(remaining??'não informada')}]

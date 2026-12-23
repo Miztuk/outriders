@@ -7,10 +7,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pages: write
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,3 +20,7 @@ jobs:
         with:
           node-version: '22'
       - run: node updater/probe-connectivity.cjs
+      - name: Testar publicação explícita do Pages (sem alterar XP)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node updater/publish-pages.cjs
