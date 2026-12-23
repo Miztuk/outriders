@@ -3,14 +3,8 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const vm=require('node:vm');
 const root=path.resolve(__dirname,'../..');
-const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-const code=html.slice(html.indexOf('function rankingText(){'),html.indexOf('function historyText('));
-function render(report){
-  const ranking=report.members.map(([name,level,day])=>({name,level,day})).sort((a,b)=>(a.day==null)-(b.day==null)||(b.day??0)-(a.day??0)||a.name.localeCompare(b.name,'pt-BR'));
-  return vm.runInNewContext(code+'\nrankingText()', {report,ranking,dateFmt:d=>d.split('-').reverse().join('/')});
-}
+const {whatsappText:render}=require('../../ranking-share.js');
 test('copy separates gains and losses, excludes zero and null XP, and uses exact dates',()=>{
   const report={date:'2026-01-01',members:[['Missing',20,null],['Zero',30,0],['Loss',100,-1234567],['Gain',999,123456789],['New',20,500000]],vocations:{Missing:null,Zero:'druid',Loss:'sorcerer',Gain:'paladin',New:'monk'},history:{
     Gain:[['2026-01-01',123456789,null,'102 (+2)'],['2025-12-31',null,null,'100']],

@@ -101,6 +101,7 @@ body,.date strong,.sectionhead h2,.stage-title span,.award-name,.leader-name,.ra
 </main>
 <dialog id="player-history" class="history-dialog" aria-labelledby="history-name"><div class="history-inner"><header class="history-header"><div><p class="kicker">Histórico individual</p><h2 id="history-name"></h2><p id="history-label" class="history-sub"></p></div><button id="history-close" class="close-btn" type="button" aria-label="Fechar histórico">×</button></header><div class="history-metrics" id="history-metrics"></div><div class="history-tools"><button id="history-recent" class="action-btn secondary" type="button">Últimos 30 dias</button><span id="history-period"></span><button id="history-older" class="action-btn secondary" type="button">Ver arquivo anterior</button></div><div class="history-tablewrap"><table class="history-table"><thead><tr><th>Data</th><th class="num">Mudança de XP</th><th>Pos. guilda</th><th>Rank voc.</th><th>Level</th><th class="num">XP total</th><th>Tempo online</th><th class="num">XP média/h</th></tr></thead><tbody id="history-body"></tbody></table></div><footer class="history-footer"><a id="history-source" target="_blank" rel="noopener">Consultar no GuildStats ↗</a><button id="copy-history" type="button" class="action-btn secondary">Copiar histórico</button></footer><div class="history-status" id="history-status" role="status" aria-live="polite"></div></div></dialog>
 
+<script src="./ranking-share.js"></script>
 <script>
 'use strict';
 async function init(){
@@ -152,24 +153,7 @@ async function olderHistory(){if(!selected)return;const generation=++historyGene
 }
 byId('history-recent').addEventListener('click',showRecent);byId('history-older').addEventListener('click',olderHistory);
 byId('history-close').addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>{if(trigger?.isConnected)trigger.focus()});dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close()});
-function rankingText(){
-  const icons={knight:'🛡️',paladin:'🏹',druid:'🍃',sorcerer:'🔥',monk:'🥋'};
-  const yesterday=new Date(report.date+'T00:00:00Z');yesterday.setUTCDate(yesterday.getUTCDate()-1);
-  const previousDate=yesterday.toISOString().slice(0,10);
-  const levelAt=(name,date)=>{
-    const row=report.history?.[name]?.find(r=>r[0]===date);
-    const level=String(row?.[3]??'').match(/^([1-9]\d*)(?:\s|$)/);
-    return level?level[1]:'?';
-  };
-  const xp=n=>n==null?'sem dados':(n>0?'+':n<0?'-':'')+(Math.abs(n)/1000000).toFixed(2)+'kk';
-  const line=(p,i)=>{
-    const icon=icons[report.vocations?.[p.name]]??'❔';
-    return (i+1)+'. '+icon+' '+p.name+' (Lv '+levelAt(p.name,previousDate)+'→'+levelAt(p.name,report.date)+') '+xp(p.day);
-  };
-  const gains=ranking.filter(p=>p.day>0);
-  const losses=ranking.filter(p=>p.day<0).sort((a,b)=>a.day-b.day||a.name.localeCompare(b.name,'pt-BR'));
-  return ['*Ranking XP — Outriders ('+dateFmt(report.date)+')*','','📈 *Ganhos de XP ('+gains.length+')*',...(gains.length?gains.map(line):['Nenhum ganho registrado.']),'','☠️ *Perdas de XP ('+losses.length+')*',...(losses.length?losses.map(line):['Nenhuma perda registrada.']),'','https://miztuk.github.io/outriders/'].join('\n');
-}
+function rankingText(){return OutridersShare.whatsappText(report)}
 function historyText(p){const rows=displayedRows;return ['*OUTRIDERS — '+p.name+'*','Histórico de experiência ('+rows.length+' registros)',...rows.map(r=>dateFmt(r[0])+' — '+signed(r[1])+' XP | Pos. guilda: '+(r[7]==null?'—':r[7]+'º')+' | Lvl '+(r[3]??'—')+' | '+(r[5]==='0'?'0h':r[5]??'—')+' | XP/h: '+fmt(r[6])),'',sourceUrl(p)].join('\n')}
 async function copyText(text,statusId,buttonId,success){const status=byId(statusId);const button=byId(buttonId);const original=button.textContent;try{if(navigator.clipboard?.writeText){try{await navigator.clipboard.writeText(text)}catch{fallbackCopy(text)}}else fallbackCopy(text);status.textContent=success;button.textContent='Copiado!';setTimeout(()=>{button.textContent=original;status.textContent=''},3500)}catch(err){console.error(err);status.textContent='Não foi possível copiar automaticamente. Confira as permissões do navegador.'}}
 function fallbackCopy(text){const el=make('textarea');el.value=text;el.setAttribute('readonly','');el.style.position='fixed';el.style.left='-9999px';(dialog.open?dialog:document.body).append(el);el.select();const ok=document.execCommand('copy');el.remove();if(!ok)throw Error('Área de transferência indisponível')}

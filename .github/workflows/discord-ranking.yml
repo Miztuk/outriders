@@ -1,0 +1,40 @@
+name: Enviar ranking ao Discord
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'history/**'
+      - '.github/workflows/discord-ranking.yml'
+  workflow_dispatch:
+    inputs:
+      send_test:
+        description: 'Enviar relatório atual marcado como TESTE (pode aparecer novamente no canal)'
+        type: boolean
+        default: false
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: outriders-discord-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ler commit publicado
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar e publicar ranking
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          MANUAL_TEST: ${{ inputs.send_test }}
+        run: node updater/send-discord.cjs
