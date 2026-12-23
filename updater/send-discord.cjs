@@ -67,7 +67,12 @@ async function send(url,payload,request=fetch){
 async function main(){
   const root=path.resolve(__dirname,'..'),read=p=>JSON.parse(fs.readFileSync(path.join(root,p),'utf8'));
   const report=read('report-data.json');
-  const event=process.env.GITHUB_EVENT_NAME,attempt=process.env.GITHUB_RUN_ATTEMPT;
+  const originalEvent=process.env.GITHUB_EVENT_NAME,attempt=process.env.GITHUB_RUN_ATTEMPT;
+  // A standard GITHUB_TOKEN push does not wake this workflow. The daily pipeline
+  // invokes this same script explicitly after its successful atomic push.
+  const dailyPipeline=process.env.OUTRIDERS_DAILY_PUBLISH==='true';
+  if(dailyPipeline&&!['schedule','workflow_dispatch'].includes(originalEvent))throw Error('Origem incorreta do pipeline diário');
+  const event=dailyPipeline?'push':originalEvent;
   let addedPaths=[];
   if(event==='push'&&attempt==='1'){
     const before=process.env.BEFORE_SHA,after=process.env.AFTER_SHA;

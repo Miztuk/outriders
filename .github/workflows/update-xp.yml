@@ -1,0 +1,92 @@
+name: Atualizar XP Outriders
+on:
+  schedule:
+    - cron: '30 9 * * *' # 06h30 America/Sao_Paulo (UTC-3)
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/update-xp.yml'
+      - 'updater/run-daily.cjs'
+      - 'updater/collect-tibiadata.cjs'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'daily: coleta matinal; site: revalidar publicação; check: somente testes'
+        type: choice
+        options: [daily, site, check]
+        default: check
+permissions:
+  contents: read
+concurrency:
+  group: outriders-daily-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'check'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test updater/tests/*.test.cjs
+      - name: Verificar permissão de push sem modificar a branch
+        run: git push --dry-run origin HEAD:refs/heads/main
+  daily:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'daily'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 105
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar validadores
+        run: node --test updater/tests/*.test.cjs
+      - name: Coletar, validar e publicar commit atômico
+        id: daily
+        run: node updater/run-daily.cjs
+      - name: Solicitar e confirmar GitHub Pages
+        if: steps.daily.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_SHA: ${{ steps.daily.outputs.after }}
+        run: node updater/publish-pages.cjs
+      - name: Enviar relatório ao Discord
+        if: ${{ !cancelled() && steps.daily.outputs.changed == 'true' }}
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          OUTRIDERS_DAILY_PUBLISH: 'true'
+          BEFORE_SHA: ${{ steps.daily.outputs.before }}
+          AFTER_SHA: ${{ steps.daily.outputs.after }}
+        run: node updater/send-discord.cjs
+  site:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'site'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Publicar site, sem coleta ou Discord
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: PUBLISH_SHA="$(git rev-parse HEAD)" node updater/publish-pages.cjs

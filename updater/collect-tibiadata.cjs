@@ -7,7 +7,6 @@ const assert=require('node:assert/strict');
 const PROD='https://api.tibiadata.com/v5';
 const DEV='https://dev.tibiadata.com/v5';
 const WORLD='Inabra', GUILD='Outriders';
-const TIBIA='https://www.tibia.com/';
 const WINDOW={entry:6*60+25,start:6*60+30,readyUntil:7*60+50,end:8*60};
 const PRECHECK_INTERVAL=5*60000;
 const VOCATIONS={knight:['Knight','Elite Knight'],paladin:['Paladin','Royal Paladin'],druid:['Druid','Elder Druid'],sorcerer:['Sorcerer','Master Sorcerer'],monk:['Monk','Exalted Monk']};
@@ -20,18 +19,6 @@ const nameOK=n=>typeof n==='string'&&n.length>0&&n.trim()===n&&!['__proto__','co
 function localTime(now,timeZone){const f=new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});const p=Object.fromEntries(f.formatToParts(now).map(x=>[x.type,x.value]));return {date:`${p.year}-${p.month}-${p.day}`,minute:Number(p.hour)*60+Number(p.minute),stamp:`${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute} BRT`};}
 function brt(now){return localTime(now,'America/Sao_Paulo');}
 function afterServerSave(time,day){const d=new Date(time);if(!Number.isFinite(d.getTime()))return false;const berlin=localTime(d,'Europe/Berlin');return brt(d).date===day&&berlin.date===day&&berlin.minute>=10*60;}
-async function checkOfficial(request=fetch){
-  let response;try{response=await request(TIBIA,{redirect:'follow',signal:AbortSignal.timeout(15000),headers:{Accept:'text/html'}});}catch(e){return {ready:false,reason:'Tibia.com sem resposta: '+e.message};}
-  const final=new URL(response.url||TIBIA),host=final.hostname.toLowerCase();
-  if(host.startsWith('maint')&&host.endsWith('.tibia.com'))return {ready:false,reason:'Redirecionamento para manutenção ('+host+')'};
-  check(['www.tibia.com','tibia.com'].includes(host),'Redirecionamento não esperado no Tibia.com: '+host);
-  check(![403,429].includes(response.status),'Tibia.com HTTP '+response.status+'; acesso negado/limitado, sem retry');
-  if(response.status!==200)return {ready:false,reason:'Tibia.com HTTP '+response.status};
-  const html=await response.text(),title=html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]??'';
-  if(/maintenance|manuten[çc][ãa]o|wartung/i.test(title)||/\/(maintenance|maintenence)(\/|\.|$)/i.test(final.pathname))return {ready:false,reason:'Página de manutenção (HTTP 200)'};
-  check(/tibia/i.test(title)&&!(/just a moment|verify|security verification/i.test(title)),'Tibia.com HTTP 200 sem página oficial verificável');
-  return {ready:true,reason:'Tibia.com HTTP 200 ('+host+')'};
-}
 function worldReady(payload,now,day){
   const w=payload.world;check(w?.name===WORLD&&typeof w.status==='string','Resposta do mundo Inabra inválida');
   const t=timestamp(payload);if(Math.abs(now.getTime()-t)>15*60000||!afterServerSave(t,day))return {ready:false,reason:'Status do mundo desatualizado ou anterior ao server save'};
@@ -81,18 +68,14 @@ async function collect({request=fetch,spacing=1250,now=()=>new Date(),log=consol
       const local=brt(now());
       check(local.date===day&&local.minute>=WINDOW.entry&&local.minute<=WINDOW.readyUntil,'Janela de readiness encerrada sem ranking pós-server save; preservar base');
       if(local.minute<WINDOW.start){await delay((WINDOW.start-local.minute)*60000);continue;}
-      let gate=await checkOfficial(request);
+      let gate=worldReady(await get(`${PROD}/world/${WORLD}`),now(),day);
       if(gate.ready){
         log(gate.reason);
-        gate=worldReady(await get(`${PROD}/world/${WORLD}`),now(),day);
-        if(gate.ready){
-          log(gate.reason);
-          const payload=await get(`${DEV}/highscores/${WORLD}/experience/knight/1`,true);
-          const p=validatePage(payload,'knight',1,null);
-          check(Math.abs(now().getTime()-p.apiTime)<=30*60000,'Resposta TibiaData desatualizada');
-          if(afterServerSave(p.apiTime-p.age*60000,day)){prefetched=payload;break;}
-          gate={ready:false,reason:'Rankings ainda anteriores ao server save'};
-        }
+        const payload=await get(`${DEV}/highscores/${WORLD}/experience/knight/1`,true);
+        const p=validatePage(payload,'knight',1,null);
+        check(Math.abs(now().getTime()-p.apiTime)<=30*60000,'Resposta TibiaData desatualizada');
+        if(afterServerSave(p.apiTime-p.age*60000,day)){prefetched=payload;break;}
+        gate={ready:false,reason:'Rankings ainda anteriores ao server save'};
       }
       log('Aguardando: '+gate.reason);
       const current=brt(now());check(current.date===day&&current.minute+5<=WINDOW.readyUntil,'Janela de readiness encerrada; preservar base');
@@ -147,13 +130,12 @@ function makeSnapshot(previous,collected,expectedDate){
 async function main(){
   const args=process.argv.slice(2),mode=args[0],get=k=>{const i=args.indexOf(k);return i<0?null:args[i+1]};
   if(mode==='status'){
-    const site=await checkOfficial();
-    if(!site.ready){console.log(JSON.stringify({site,ready:false}));process.exitCode=1;return;}
+    // Readiness uses the public world status, not an HTML request to Tibia.com.
     const response=await fetch(`${PROD}/world/${WORLD}`,{signal:AbortSignal.timeout(30000),headers:{Accept:'application/json'}});
     check(response.ok,'TibiaData HTTP '+response.status+'; interrompido sem retry');
     const payload=await response.json();check(payload.information?.status?.http_code===200,'Resposta interna de erro TibiaData');
     const now=new Date(),world=worldReady(payload,now,brt(now).date);
-    console.log(JSON.stringify({site,world,ready:world.ready,checkedAt:brt(now).stamp}));if(!world.ready)process.exitCode=1;return;
+    console.log(JSON.stringify({world,ready:world.ready,checkedAt:brt(now).stamp}));if(!world.ready)process.exitCode=1;return;
   }
   check(['probe','snapshot'].includes(mode),'Uso: node collect-tibiadata.cjs status | probe|snapshot --previous report-data.json --out snapshot.json [--expected-date AAAA-MM-DD]');
   const previousPath=get('--previous'),out=get('--out');check(previousPath,'Informe --previous');
@@ -172,5 +154,5 @@ async function main(){
   const snapshot=makeSnapshot(previous,c,expectedDate);fs.writeFileSync(out,JSON.stringify(snapshot)+'\n',{encoding:'utf8',flag:'wx'});
   console.log(JSON.stringify({changed:true,date:expectedDate,members:snapshot.members.length,knownXP:snapshot.members.filter(m=>m[2]!==null).length,covered:Object.keys(c.highscores).length,requests:c.queries}));
 }
-module.exports={collect,parseRoster,validatePage,makeSnapshot,brt,suffix,SOURCE,afterServerSave,checkOfficial,worldReady,WINDOW};
+module.exports={collect,parseRoster,validatePage,makeSnapshot,brt,suffix,SOURCE,afterServerSave,worldReady,WINDOW};
 if(require.main===module)main().catch(e=>{console.error('COLETA INTERROMPIDA: '+e.message);process.exitCode=1;});
