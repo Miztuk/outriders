@@ -1,9 +1,5 @@
 name: Atualizar XP Outriders
 on:
-  schedule:
-    - cron: '30 9 * * *' # 06h30 America/Sao_Paulo (UTC-3)
-    - cron: '43 9 * * *' # 06h43, reserva se nenhum run iniciou coleta
-    - cron: '13,33 10 * * *' # 07h13 e 07h33, última reserva
   push:
     branches: [main]
     paths:
@@ -47,7 +43,7 @@ jobs:
       - name: Verificar permissão de push sem modificar a branch
         run: git push --dry-run origin HEAD:refs/heads/main
   daily:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'daily'))
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'daily'
     runs-on: ubuntu-latest
     timeout-minutes: 105
     permissions:
