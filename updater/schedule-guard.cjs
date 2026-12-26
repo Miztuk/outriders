@@ -1,5 +1,5 @@
 'use strict';
-// Reserve triggers may replace a missed start, not repeat a TibiaData collection.
+// A canceled readiness step is safe to retry; never repeat a started full collection.
 const fs = require('node:fs');
 const STEP = 'Coletar, validar e publicar commit atômico';
 const WORKFLOW = 'update-xp.yml';
@@ -39,9 +39,19 @@ async function checkSchedule({repo, runId, token, now = new Date(), request = fe
     if (!['schedule','workflow_dispatch'].includes(run.event) || String(run.id) === runId) continue;
     assert(/^\d+$/.test(String(run.id)), 'ID de execução inválido');
     const jobs = await get('/actions/runs/' + run.id + '/jobs?filter=all&per_page=100', 'jobs');
-    if (collectionStarted(jobs)) return {proceed:false, reason:'A coleta já foi iniciada hoje no run ' + run.id + '; reserva sem nova leitura'};
+    // Migração única: auditoria do run 51928114752 de 26/12/2026 comprovou
+    // cinco sondagens antigas; cancelamento às 06:54:15, dentro da espera
+    // de cinco minutos após 06:50:22. Nenhuma coleta completa/publicação.
+    // A exceção expira nesta data e só vale para esse run cancelado.
+    const auditedReadiness = day==='2026-12-26' && String(run.id)==='51928114752' &&
+      run.status==='completed' && run.conclusion==='cancelled' && run.run_attempt===1 &&
+      jobs.filter(job=>job.name==='daily').length===1 &&
+      jobs.some(job=>job.name==='daily' && String(job.id)==='160550697894' && job.conclusion==='cancelled' &&
+        (job.steps??[]).some(step=>step.name===STEP && step.conclusion==='cancelled'));
+    if (auditedReadiness) continue;
+    if (collectionStarted(jobs)) return {proceed:false, reason:'A coleta completa já foi iniciada hoje no run ' + run.id + '; sem nova leitura'};
   }
-  return {proceed:true, reason:'Nenhuma coleta iniciada hoje; horário de reserva pode assumir'};
+  return {proceed:true, reason:'Nenhuma coleta completa iniciada hoje; execução autorizada'};
 }
 async function main() {
   const result = await checkSchedule({repo:process.env.GITHUB_REPOSITORY,runId:process.env.GITHUB_RUN_ID,token:process.env.GH_TOKEN});

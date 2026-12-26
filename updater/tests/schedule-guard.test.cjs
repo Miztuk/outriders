@@ -42,3 +42,22 @@ test('falha fechada em erro da API e resposta incompleta',async()=>{
  await assert.rejects(checkSchedule({repo:'Miztuk/outriders',runId:'42',token:'fixture',now,request:async()=>({ok:true,json:async()=>({total_count:101,workflow_runs:[]})})}),/incompleto/);
  assert.equal(brtDate(new Date('2026-12-23T02:00:00Z')),'2026-12-22');
 });
+
+test('cancelamento durante espera não bloqueia nova execução, mas coleta iniciada bloqueia',async()=>{
+ const manual={...old,event:'workflow_dispatch',conclusion:'cancelled'};
+ const waiting={name:'Aguardar ranking pós-server save (sem coleta completa)',started_at:'2026-12-23T09:30:00Z',conclusion:'cancelled'};
+ assert.equal((await fixture([manual,current],[{name:'daily',steps:[waiting,{name:STEP,conclusion:'skipped'}]}]).check()).proceed,true);
+ assert.equal((await fixture([manual,current],[{name:'daily',steps:[{...waiting,conclusion:'success'},{name:STEP,started_at:'2026-12-23T09:40:00Z',conclusion:'cancelled'}]}]).check()).proceed,false);
+});
+test('exceção de migração limitada ao run auditado de 26/12, sem abrir outros cancelamentos',async()=>{
+ const run={id:51928114752,event:'workflow_dispatch',status:'completed',conclusion:'cancelled',run_attempt:1};
+ const job={id:160550697894,name:'daily',conclusion:'cancelled',steps:[{name:STEP,started_at:'2026-12-26T09:27:00Z',conclusion:'cancelled'}]};
+ async function verify(date,previous=run,jobs=[job]){
+   return checkSchedule({repo:'Miztuk/outriders',runId:'42',token:'fixture',now:new Date(date),request:async url=>({ok:true,json:async()=>url.includes('/jobs?')?{total_count:jobs.length,jobs}:{total_count:1,workflow_runs:[previous]}})});
+ }
+ assert.equal((await verify('2026-12-26T10:00:00Z')).proceed,true);
+ assert.equal((await verify('2026-12-27T10:00:00Z')).proceed,false);
+ assert.equal((await verify('2026-12-26T10:00:00Z',{...run,id:51928114753})).proceed,false);
+ assert.equal((await verify('2026-12-26T10:00:00Z',{...run,run_attempt:2})).proceed,false);
+ assert.equal((await verify('2026-12-26T10:00:00Z',run,[job,{...job,id:1}])).proceed,false);
+});

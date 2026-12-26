@@ -52,7 +52,7 @@ function validatePage(payload,vocation,page,previousPage){
   for(const r of h.highscore_list){check(nameOK(r.name)&&r.world===WORLD&&VOCATIONS[vocation].includes(r.vocation)&&safeInt(r.rank)&&r.rank>0&&safeInt(r.level)&&r.level>0&&safeInt(r.value)&&r.value>=0,'Registro de highscore inválido: '+r.name);}
   return {pagination:p,rows:h.highscore_list,apiTime,age:h.highscore_age};
 }
-async function collect({request=fetch,spacing=1250,now=()=>new Date(),log=console.error,daily=false,delay=sleep}={}){
+async function collect({request=fetch,spacing=1250,now=()=>new Date(),log=console.error,daily=false,delay=sleep,readinessOnly=false,preflight=null}={}){
   let lastStart=0,queries=0; const pages=[],matches=new Map();
   async function get(url,restricted=false){
     if(restricted){const wait=spacing-(Date.now()-lastStart);if(wait>0)await sleep(wait);lastStart=Date.now();queries++;check(queries<=100,'Limite local de 100 consultas de ranking excedido');}
@@ -62,9 +62,18 @@ async function collect({request=fetch,spacing=1250,now=()=>new Date(),log=consol
     const data=await response.json();check(data.information?.status?.http_code===200,'Resposta interna de erro TibiaData');return data;
   }
   let prefetched=null,day=null;
+  check(!readinessOnly||daily&&!preflight,'Modo readiness inválido');
+  check(!preflight||daily,'Pré-verificação só pode ser usada na coleta diária');
   if(daily){
     day=brt(now()).date;
-    while(true){
+    if(preflight){
+      const local=brt(now());
+      check(preflight.day===day&&local.minute>=WINDOW.start&&local.minute<=WINDOW.readyUntil,'Pré-verificação fora da janela de início');
+      check(safeInt(preflight.queries)&&preflight.queries>=1&&preflight.queries<=100&&safeInt(preflight.lastStart)&&preflight.lastStart<=Date.now(),'Contadores de pré-verificação inválidos');
+      const p=validatePage(preflight.prefetched,'knight',1,null);
+      check(Math.abs(now().getTime()-p.apiTime)<=30*60000&&afterServerSave(p.apiTime-p.age*60000,day),'Ranking pré-verificado desatualizado');
+      prefetched=preflight.prefetched;queries=preflight.queries;lastStart=preflight.lastStart;
+    }else while(true){
       const local=brt(now());
       check(local.date===day&&local.minute>=WINDOW.entry&&local.minute<=WINDOW.readyUntil,'Janela de readiness encerrada sem ranking pós-server save; preservar base');
       if(local.minute<WINDOW.start){await delay((WINDOW.start-local.minute)*60000);continue;}
@@ -82,6 +91,7 @@ async function collect({request=fetch,spacing=1250,now=()=>new Date(),log=consol
       await delay(PRECHECK_INTERVAL);
     }
   }
+  if(readinessOnly)return {day,prefetched,queries,lastStart};
   const started=now();const rosterData=await get(`${PROD}/guild/${GUILD}`);const roster=parseRoster(rosterData);
   check(Math.abs(started.getTime()-timestamp(rosterData))<=30*60000,'Roster desatualizado');
   for(const voc of Object.keys(VOCATIONS)){
@@ -137,16 +147,25 @@ async function main(){
     const now=new Date(),world=worldReady(payload,now,brt(now).date);
     console.log(JSON.stringify({world,ready:world.ready,checkedAt:brt(now).stamp}));if(!world.ready)process.exitCode=1;return;
   }
-  check(['probe','snapshot'].includes(mode),'Uso: node collect-tibiadata.cjs status | probe|snapshot --previous report-data.json --out snapshot.json [--expected-date AAAA-MM-DD]');
+  check(['probe','snapshot','ready'].includes(mode),'Uso: node collect-tibiadata.cjs status | ready|probe|snapshot --previous report-data.json --out arquivo.json [--expected-date AAAA-MM-DD]');
   const previousPath=get('--previous'),out=get('--out');check(previousPath,'Informe --previous');
   const previous=JSON.parse(fs.readFileSync(previousPath,'utf8'));const expectedDate=get('--expected-date')??yesterdayBRT();
-  if(mode==='snapshot'){
+  if(mode==='snapshot'||mode==='ready'){
     check(out&&require('node:path').resolve(out)!==require('node:path').resolve(previousPath),'Saída inválida');
     if(previous.date===expectedDate){console.log(JSON.stringify({changed:false,date:expectedDate}));return;}
     check(expectedDate===yesterdayBRT(),'Data alvo inválida');check(offset(previous.date,1)===expectedDate,'Lacuna de datas sem snapshots históricos; preservar a base');
     const t=brt(new Date());check(t.minute>=WINDOW.entry&&t.minute<=WINDOW.readyUntil,'Fora da janela de início 06h25–07h50 BRT; nenhuma coleta');
   }
-  const c=await collect({daily:mode==='snapshot'});
+  if(mode==='ready'){
+    const ready=await collect({daily:true,readinessOnly:true});
+    fs.writeFileSync(out,JSON.stringify(ready)+'\n',{encoding:'utf8',flag:'wx'});
+    console.log('Rankings atualizados; pré-verificação concluída.');
+    return;
+  }
+  const readyPath=get('--ready-file');
+  check(!readyPath||mode==='snapshot','Arquivo de pré-verificação permitido somente no snapshot');
+  const preflight=readyPath?JSON.parse(fs.readFileSync(readyPath,'utf8')):null;
+  const c=await collect({daily:mode==='snapshot',preflight});
   if(mode==='probe'){
     if(out)fs.writeFileSync(out,JSON.stringify(c)+'\n',{encoding:'utf8',flag:'wx'});
     console.log(JSON.stringify({mode,roster:c.roster.length,covered:Object.keys(c.highscores).length,missing:c.roster.filter(m=>!c.highscores[key(m.name)]).map(m=>m.name),requests:c.queries,mistuke:c.highscores.mistuke,started:c.started,finished:c.finished,pages:c.pages.length}));return;

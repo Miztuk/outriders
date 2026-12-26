@@ -72,7 +72,8 @@ function run(root){
   try{
     const snapshot=path.join(tmp,'snapshot.json'),candidate=path.join(tmp,'candidate'),previousPath=path.join(root,'report-data.json');
     const node=(script,args)=>execFileSync(process.execPath,[path.join(root,'updater',script),...args],{cwd:root,stdio:'inherit'});
-    node('collect-tibiadata.cjs',['snapshot','--previous',previousPath,'--out',snapshot,'--expected-date',target]);
+    const readyFile=process.env.OUTRIDERS_READY_FILE;
+    node('collect-tibiadata.cjs',['snapshot','--previous',previousPath,'--out',snapshot,'--expected-date',target,...(readyFile?['--ready-file',readyFile]:[])]);
     check(fs.existsSync(snapshot),'Coleta não gerou snapshot validável');
     node('archive.cjs',['advance','--previous',previousPath,'--snapshot',snapshot,'--out',candidate,'--expected-date',target]);
     return publishCandidate(root,candidate,prev,target,head);

@@ -63,3 +63,24 @@ test('morning 06h30 window accepts fresh post-save ranking but rejects pre-save 
  assert.equal(makeSnapshot(previous,c,target).date,target);
  assert.throws(()=>makeSnapshot(previous,{...c,pages:[{timestamp:'2026-12-22T09:30:00Z',highscore_age:31}]},target),/anterior ao server save/);
 });
+
+test('readiness separada não consulta guilda e aproveita página validada na coleta sem reler',async()=>{
+ let t=Date.parse('2026-12-22T09:30:00Z'),rankCalls=0,guildCalls=0,worldCalls=0;
+ const now=()=>new Date(t),info=()=>({timestamp:now().toISOString(),status:{http_code:200}}),delay=async ms=>{t+=ms};
+ const request=async url=>{
+   if(url.endsWith('/world/Inabra')){worldCalls++;return response(200,url,{information:info(),world:{name:'Inabra',status:'online'}});}
+   if(url.endsWith('/guild/Outriders')){guildCalls++;return response(200,url,{information:info(),guild:{name:'Outriders',world:'Inabra',active:true,members_total:1,members:[{name:'Eve',level:300,vocation:'Elite Knight',joined:'2026-01-01'}]}});}
+   if(url.endsWith('/experience/knight/1')){rankCalls++;return response(200,url,{information:info(),highscores:{world:'Inabra',category:'experience',vocation:'knights',highscore_age:rankCalls===1?40:0,highscore_page:{current_page:1,total_pages:1,total_records:1},highscore_list:[{rank:1,name:'Eve',world:'Inabra',vocation:'Elite Knight',level:300,value:100000000}]}});}
+   throw Error('Unexpected request '+url);
+ };
+ const opts={daily:true,request,now,delay,spacing:0,log:()=>{}};
+ const ready=await collect({...opts,readinessOnly:true});
+ assert.equal(worldCalls,2);assert.equal(rankCalls,2);assert.equal(guildCalls,0);
+ const c=await collect({...opts,preflight:JSON.parse(JSON.stringify(ready))});
+ assert.equal(rankCalls,2);assert.equal(worldCalls,2);assert.equal(guildCalls,1);assert.equal(c.queries,2);assert.equal(c.highscores.eve.value,100000000);
+ await assert.rejects(collect({...opts,preflight:{...ready,day:'2026-12-21'}}),/fora da janela/);
+ assert.equal(guildCalls,1);
+ t=Date.parse('2026-12-22T10:51:00Z');
+ await assert.rejects(collect({...opts,preflight:ready}),/fora da janela/);
+ assert.equal(guildCalls,1);
+});

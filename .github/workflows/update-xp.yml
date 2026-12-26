@@ -66,9 +66,22 @@ jobs:
       - name: Testar validadores
         if: steps.schedule_guard.outputs.proceed == 'true'
         run: node --test updater/tests/*.test.cjs
+      - name: Aguardar ranking pós-server save (sem coleta completa)
+        if: steps.schedule_guard.outputs.proceed == 'true' && github.run_attempt == 1
+        id: readiness
+        run: |
+          READY="$RUNNER_TEMP/outriders-ready.json"
+          node updater/collect-tibiadata.cjs ready --previous report-data.json --out "$READY"
+          if test -f "$READY"; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Coletar, validar e publicar commit atômico
-        if: steps.schedule_guard.outputs.proceed == 'true'
+        if: steps.readiness.outputs.ready == 'true'
         id: daily
+        env:
+          OUTRIDERS_READY_FILE: ${{ runner.temp }}/outriders-ready.json
         run: node updater/run-daily.cjs
       - name: Solicitar e confirmar GitHub Pages
         if: steps.daily.outputs.changed == 'true'
