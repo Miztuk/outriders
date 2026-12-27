@@ -8,6 +8,8 @@ on:
       - 'updater/schedule-guard.cjs'
       - 'updater/tests/schedule-guard.test.cjs'
       - 'updater/collect-tibiadata.cjs'
+      - 'updater/publish-pages.cjs'
+      - 'updater/tests/publish-pages.test.cjs'
   workflow_dispatch:
     inputs:
       mode:

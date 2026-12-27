@@ -16,16 +16,19 @@ async function publish({token,head,report,request=fetch,pause=sleep,attempts=36}
   if(ref.object?.sha!==head)throw Error('main mudou antes do deploy; sem publicar um SHA errado');
   const result=await call('/pages/builds','POST');
   console.log('GitHub Pages aceitou build: '+result.status+' ('+head.slice(0,12)+')');
-  let built=false;
+  let built=false,lastStatus=null;
   for(let i=0;i<attempts;i++){
     const b=await call('/pages/builds/latest');
     if(b.commit===head){
       if(b.status==='built'){built=true;break;}
-      if(b.status==='errored')throw Error('GitHub Pages falhou para o commit '+head.slice(0,12));
+      // Um build cancelado pode surgir como erro enquanto outro build do mesmo SHA está em andamento.
+      if(b.status==='errored'&&lastStatus!=='errored')
+        console.log('GitHub Pages reportou erro no build de '+head.slice(0,12)+'; aguardando eventual build substituto');
+      lastStatus=b.status;
     }
-    await pause(10000);
+    if(i+1<attempts)await pause(10000);
   }
-  if(!built)throw Error('Build não confirmado para o commit '+head.slice(0,12));
+  if(!built)throw Error('Build não confirmado para o commit '+head.slice(0,12)+' (último status do SHA: '+(lastStatus??'não encontrado')+')');
   for(let i=0;i<12;i++){
     try{
       const r=await request(SITE+'report-data.json?v='+head,{signal:AbortSignal.timeout(15000),headers:{Accept:'application/json'},cache:'no-store'});
