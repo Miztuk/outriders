@@ -59,3 +59,34 @@ Configure o secret do GitHub Actions `DISCORD_WEBHOOK_URL` com o webhook do cana
 
 ## Coleta autônoma no GitHub Actions
 O workflow `Atualizar XP Outriders` tem disparo principal às 09:30 UTC (06h30 BRT) e reservas às 06h43, 07h13 e 07h33 BRT caso o GitHub não inicie o primeiro disparo. A exclusão mútua serializa as execuções; antes de consultar TibiaData, o guard consulta o histórico dos jobs do próprio workflow e só permite a coleta quando nenhuma execução daquele dia já iniciou a etapa de coleta. Se houve tentativa, inclusive com falha, os horários de reserva não repetem consultas nem mensagens. Falha ao consultar o histórico interrompe por segurança. A coleta usa apenas APIs públicas TibiaData. Executa a coleta e o validador do mesmo commit, em diretório temporário. Se o dia já estiver publicado, não coleta; se houver lacuna, erro de rede, ranking anterior ao save, inconsistências ou fim da janela, interrompe sem alterar a base. O commit diário contém exclusivamente `report-data.json` e a partição nova, sem force e com verificação do HEAD antes de coletar e antes do push. O token automático do GitHub tem permissões limitadas ao repositório; o pipeline solicita explicitamente a publicação do Pages, valida o site público e chama o mesmo envio ao Discord após a publicação do commit. A notificação Discord não depende do sucesso do deploy do site. Não há consumo de cota do ChatGPT para a execução diária. O workflow pode ser acionado manualmente dentro da janela; o modo de publicar site novamente não coleta nem manda Discord. O horário do GitHub Actions pode sofrer atraso de fila; a janela do coletor continua obrigatória. Reexecuções do mesmo run não repetem a coleta ou o envio; uma recuperação de lacuna continua exigindo revisão explícita.
+
+## Tracker de Bounty Points (somente histórico)
+
+O mesmo disparo diário das 07h00 BRT executa o job `bounty` depois de `daily`,
+inclusive se a atualização de XP falhar ou for ignorada. A primeira coleta é
+habilitada em 28/12/2026 (snapshot referente a 27/12). O job consulta apenas
+`https://api.tibiadata.com/v5/highscores/Inabra/bountypoints/all/{page}` e a
+lista da guilda, valida até 20 páginas de 50 registros, aguarda ranking
+pós-server save dentro da janela matinal e respeita o intervalo mínimo de
+1,25 segundo entre requisições; sondagens de prontidão podem acrescentar
+consultas. Falhas HTTP interrompem sem retry.
+
+Os dados são gravados exclusivamente na branch independente `bounty-data`,
+criada como um commit raiz na primeira coleta válida. Não alterar o source
+do GitHub Pages para essa branch. A branch contém apenas:
+
+- `bounty-data.json`: projeção atual, histórico móvel de 30 dias, índice
+  permanente de datas e contadores acumulados.
+- `bounty-history/AAAA/MM/AAAA-MM-DD.json`: partições imutáveis, com total,
+  rank geral, delta diário e rank interno de cada membro.
+
+A primeira carga registra totais e posições (delta desconhecido, não zero).
+Somente snapshots consecutivos com total observado nos dois dias e entrada
+anterior confirmada permitem um delta. Lacunas não são inventadas; totais
+decrescentes ficam marcados para revisão, sem ganho atribuído. As somas de
+7/30 dias exigem todos os deltas correspondentes. Membros fora do top 1000
+têm total, delta e posição nulos; saídas não apagam arquivos ou conquistas.
+O commit é atômico na própria branch, sem force, sem tocar na main/XP. Uma
+data já publicada não é coletada novamente. Não há aba, envio Discord ou
+deploy de Bounty nesta etapa. A branch é pública no GitHub como o repositório,
+mas não é a fonte do site.

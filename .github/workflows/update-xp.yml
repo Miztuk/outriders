@@ -10,6 +10,9 @@ on:
       - 'updater/collect-tibiadata.cjs'
       - 'updater/publish-pages.cjs'
       - 'updater/tests/publish-pages.test.cjs'
+      - 'updater/collect-bounty.cjs'
+      - 'updater/run-bounty.cjs'
+      - 'updater/tests/bounty.test.cjs'
   workflow_dispatch:
     inputs:
       mode:
@@ -99,6 +102,27 @@ jobs:
           BEFORE_SHA: ${{ steps.daily.outputs.before }}
           AFTER_SHA: ${{ steps.daily.outputs.after }}
         run: node updater/send-discord.cjs
+  bounty:
+    # The existing Windows dispatch starts XP first, then the independent
+    # historical Bounty job. No Pages or Discord permissions or steps.
+    needs: daily
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'daily' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Testar tracker Bounty sem acesso à API
+        run: node --test updater/tests/bounty.test.cjs
+      - name: Registrar histórico Bounty Points (sem Pages ou Discord)
+        run: node updater/run-bounty.cjs
   site:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'site'
     runs-on: ubuntu-latest
