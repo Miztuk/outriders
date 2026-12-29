@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#201410">
+<title>Outriders | Bounty Points</title>
+<meta name="description" content="Ranking diário de Bounty Points dos membros da guilda Outriders, Inabra.">
+<link rel="stylesheet" href="./guild-theme.css">
+<style>
+.bounty [hidden]{display:none!important}
+.bounty-state{margin:24px 0;padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--muted);line-height:1.6}
+.bounty-state .action-btn{margin-top:10px}
+.bounty .award .award-xp{color:var(--medal)}
+.bounty .leader-exact{line-height:1.5}
+.bounty .tablewrap table{min-width:810px}
+.bounty .history-tablewrap table{min-width:570px}
+.bounty .tableframe .bounty-rank{min-width:110px}
+.bounty .rank-head .rank-sub{max-width:710px}
+.bounty td.bounty-null{color:#ac9c8a;font-weight:400}
+.bounty td.bounty-positive{color:#f4d18f;font-weight:700}
+.bounty #rank-body td.num:not(.active-cell):not(.bounty-null){color:var(--cream);font-weight:400}
+.bounty #rank-body td.active-cell.bounty-null{color:#ac9c8a;font-weight:400}
+.bounty .bounty-hall{min-width:570px}
+.bounty .bounty-podium-empty{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%);max-width:85%;padding:12px 16px;background:#20160fee;border:1px solid var(--line);border-radius:8px;color:var(--cream);text-align:center}
+.bounty .history-status{min-height:18px}
+.bounty .bounty-archive-table{min-width:740px}
+.bounty .source{align-items:flex-start}
+@media(max-width:650px){.bounty .history-tablewrap table{min-width:0}.bounty .history-table td{white-space:normal}.bounty .bounty-podium-empty{font-size:12px;width:max-content;max-width:75%}}
+</style>
+</head>
+<body class="bounty">
+<main class="wrap">
+<header class="masthead">
+  <div class="brand"><div class="crest"><img src="./outriders.gif" alt="Brasão oficial Outriders"></div><div><p class="kicker">Inabra · Darashia</p><h1>Outriders</h1><p class="sub">Hall de Bounty Points</p></div></div>
+  <div class="date"><small>Ranking de</small><strong id="report-date">—</strong><span id="updated"></span></div>
+</header>
+<nav class="guild-tabs" aria-label="Rankings da guilda"><a href="./">Experiência</a><a href="./bounty.html" aria-current="page">Bounty Points</a></nav>
+<div class="bounty-state" id="load-state" role="status"><span id="load-message">Carregando ranking de Bounty Points…</span><div><button type="button" id="retry" class="action-btn secondary" hidden>Tentar novamente</button></div></div>
+<div id="bounty-content" hidden>
+<div class="sectionhead"><h2>Destaques da guilda</h2><span>Bounty Points · Inabra</span></div>
+<section class="honors" aria-label="Pódio e líderes dos períodos">
+  <div class="stage"><div class="stage-title"><span>Pódio do dia</span><small>Os 3 maiores ganhos de Bounty Points</small></div><div id="podium"></div><div class="stage-caption">Guild House dos Outriders · Darashia</div></div>
+  <div class="periods" id="periods"></div>
+</section>
+<section class="metrics" aria-label="Resumo diário">
+  <div class="metric"><label>Pontos conquistados · ontem</label><b id="gain-total"></b><small id="gain-total-note"></small></div>
+  <div class="metric"><label>Membros com ganhos · ontem</label><b id="gain-count"></b><small id="gain-count-note"></small></div>
+  <div class="metric"><label>Membros no Top 1.000 de Inabra</label><b id="coverage-count"></b><small id="coverage-note"></small></div>
+</section>
+<div class="sectionhead rank-head"><div><h2>Ranking de Bounty Points</h2><div class="rank-sub">Clique nas colunas para ordenar; clique no personagem para abrir o histórico individual.</div></div><div class="rank-actions"><input id="search" type="search" class="search" placeholder="Buscar personagem…" aria-label="Buscar personagem"><button class="action-btn" id="copy-ranking" type="button">Copiar ranking diário</button></div></div>
+<section class="tableframe" aria-label="Ranking completo de Bounty Points">
+  <div class="tablewrap"><table>
+    <thead><tr><th scope="col">Pos.</th><th scope="col">Personagem</th><th scope="col">Lvl</th>
+      <th scope="col" class="num sort-head active-sort" data-sort="pointsGained" aria-sort="descending"><button class="sort-toggle" type="button" data-key="pointsGained">Ontem <span class="sort-arrow">↓</span></button></th>
+      <th scope="col" class="num sort-head" data-sort="points7d" aria-sort="none"><button class="sort-toggle" type="button" data-key="points7d">7 dias <span class="sort-arrow">↕</span></button></th>
+      <th scope="col" class="num sort-head" data-sort="points30d" aria-sort="none"><button class="sort-toggle" type="button" data-key="points30d">30 dias <span class="sort-arrow">↕</span></button></th>
+      <th scope="col" class="num sort-head" data-sort="totalPoints" aria-sort="none"><button class="sort-toggle" type="button" data-key="totalPoints">Pontos totais <span class="sort-arrow">↕</span></button></th>
+      <th scope="col" class="num sort-head" data-sort="worldRank" aria-sort="none"><button class="sort-toggle" type="button" data-key="worldRank">Rank Inabra <span class="sort-arrow">↕</span></button></th>
+    </tr></thead><tbody id="rank-body"></tbody>
+  </table></div><div class="tablefooter"><div id="row-count"></div><span>— Indisponível ou janela incompleta; não equivale a zero.</span></div>
+</section>
+<p class="archive-note">Ganhos são a diferença entre duas coletas matinais consecutivas. Os períodos de 7 e 30 dias exigem uma janela completa de dados válidos. O ranking geral de Inabra é limitado aos mil primeiros personagens, sem filtro de vocação.</p>
+<div class="copy-status" id="copy-status" role="status" aria-live="polite"></div>
+<div class="sectionhead rank-head"><div><h2>Hall da Fama</h2><div class="rank-sub">Conquistas desde o início do acompanhamento.</div></div><div class="archive-controls"><label for="hall-filter">Membros</label><select id="hall-filter"><option value="all">Todos</option><option value="current">Atuais</option><option value="former">Ex-membros</option></select></div></div>
+<section class="tableframe" aria-label="Hall da Fama de Bounty Points"><div class="tablewrap"><table class="archive-table bounty-hall"><thead><tr><th>Pos.</th><th>Personagem</th><th class="num">Vitórias</th><th class="num">Top 3</th><th class="num">Dias com ganhos</th></tr></thead><tbody id="hall-body"></tbody></table></div><div class="tablefooter"><span id="hall-coverage"></span><span>Vitória = 1º lugar com ganho positivo. Empates compartilham a posição.</span></div></section>
+<div class="sectionhead rank-head"><div><h2>Arquivo diário de Bounty</h2><div class="rank-sub">Consulte as coletas registradas desde 27/12/2026.</div></div><div class="archive-controls"><label for="archive-date">Data</label><select id="archive-date"></select></div></div>
+<section class="tableframe" aria-label="Ranking histórico de Bounty"><div class="tablewrap"><table class="archive-table bounty-archive-table"><thead><tr><th>Pos.</th><th>Personagem</th><th>Lvl</th><th class="num">Ganho diário</th><th class="num">Pontos totais</th><th class="num">Rank Inabra</th></tr></thead><tbody id="archive-body"></tbody></table></div><div class="tablefooter"><div><span id="archive-status" role="status" aria-live="polite"></span> <button id="archive-retry" type="button" class="char-link" hidden>Tentar novamente</button></div><span>— Valor indisponível.</span></div></section>
+<p class="archive-note">As datas são acrescentadas ao histórico sem substituir as anteriores.</p>
+<footer class="source"><div>Dados de Bounty Points: <a href="https://tibiadata.com/" target="_blank" rel="noopener">TibiaData</a> · Ranking geral de Inabra · fuso São Paulo (BRT).<br>Arte cinematográfica original inspirada na Guild House dos Outriders, em Darashia.</div><a href="https://github.com/Miztuk/outriders/tree/bounty-data" target="_blank" rel="noopener">Consultar arquivo de dados ↗</a></footer>
+</div>
+</main>
+<dialog id="player-history" class="history-dialog" aria-labelledby="history-name"><div class="history-inner"><header class="history-header"><div><p class="kicker">Histórico individual · Bounty Points</p><h2 id="history-name"></h2><p id="history-label" class="history-sub"></p></div><button id="history-close" class="close-btn" type="button" aria-label="Fechar histórico">×</button></header>
+<div class="history-metrics" id="history-metrics"></div>
+<div class="history-tools"><span id="history-period">Últimos 30 dias</span><button class="action-btn secondary" id="history-older" type="button" hidden>Ver arquivo anterior</button></div>
+<div class="history-tablewrap"><table class="history-table"><thead><tr><th>Data</th><th class="num">Ganho diário</th><th class="num">Pos. guilda</th><th class="num">Pontos totais</th><th class="num">Rank Inabra</th></tr></thead><tbody id="history-body"></tbody></table></div>
+<footer class="history-footer"><a id="history-source" target="_blank" rel="noopener">Consultar personagem no Tibia ↗</a><button id="copy-history" type="button" class="action-btn secondary">Copiar histórico</button></footer><div class="history-status" id="history-status" role="status" aria-live="polite"></div></div></dialog>
+<script src="./bounty.js" defer></script>
+</body>
+</html>
